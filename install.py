@@ -4,7 +4,7 @@
 Cross-agent installer & validator for the `wechat-content-pipeline` Agent Skill
 (https://agentskills.io open standard). Python 3.8+ stdlib only.
 
-Recommended: `npx skills add Cratosw/social-post-creator` (supports 70+ agents).
+Recommended: `npx skills add Cratosw/cratosw-skills` (supports 70+ agents).
 This script is a zero-Node.js fallback that installs the same folder.
 
 Usage:
@@ -23,6 +23,7 @@ import re
 import shutil
 import subprocess
 import sys
+import tempfile
 
 for _stream in (sys.stdout, sys.stderr):
     try:
@@ -236,12 +237,16 @@ def verify_install(skill_dir):
         os.path.join("assets", "footer-qr.png"),
         os.path.join("scripts", "fetch_rss.py"),
         os.path.join("scripts", "fetch_trendradar_topics.py"),
+        os.path.join("scripts", "calibrate_style_profile.py"),
         os.path.join("scripts", "check_ai_taste.py"),
         os.path.join("scripts", "render_wechat_article.py"),
+        os.path.join("scripts", "publish_wechat_draft.py"),
         os.path.join("references", "trendradar-guide.md"),
         os.path.join("references", "writing-style-dna.md"),
+        os.path.join("references", "style-examples.md"),
         os.path.join("references", "anti-ai-checklist.md"),
         os.path.join("references", "wechat-style-tokens.md"),
+        os.path.join("references", "wechat-publish-and-calibration.md"),
         os.path.join("references", "examples", "example-spec.json"),
     ]
     missing = [rel for rel in required if not os.path.isfile(os.path.join(skill_dir, rel))]
@@ -263,6 +268,55 @@ def verify_install(skill_dir):
     if r2.returncode != 0:
         print("[FAIL] Fetcher help failed in {}:\n{}".format(skill_dir, r2.stderr))
         return False
+
+    # Smoke-test WeChat HTML renderer (spec JSON + tag-whitelist compliance)
+    renderer = os.path.join(skill_dir, "scripts", "render_wechat_article.py")
+    with tempfile.TemporaryDirectory() as tmpdir:
+        out_html = os.path.join(tmpdir, "smoke.html")
+        r3 = subprocess.run(
+            [sys.executable, renderer, "--spec", example, "--output", out_html, "--no-header", "--link-footnotes"],
+            capture_output=True, text=True,
+        )
+        if r3.returncode != 0 or not os.path.isfile(out_html):
+            print("[FAIL] Renderer smoke check failed in {}:\n{}\n{}".format(skill_dir, r3.stdout, r3.stderr))
+            return False
+        with open(out_html, "r", encoding="utf-8") as hf:
+            html_body = hf.read()
+        if "<style" in html_body.lower() or "data:image/png;base64," not in html_body:
+            print("[FAIL] Rendered HTML failed inline-style or QR embed check")
+            return False
+        js_m = re.search(r'<div id="js_content"[^>]*>(.*)</div>\s*</div>\s*</body>', html_body, flags=re.DOTALL)
+        if not js_m or "<div" in js_m.group(1).lower():
+            print("[FAIL] Rendered #js_content contains forbidden inner <div> tags")
+            return False
+
+        # Smoke-test optional corpus calibrator + check_ai_taste --profile
+        calibrator = os.path.join(skill_dir, "scripts", "calibrate_style_profile.py")
+        prof_json = os.path.join(tmpdir, "profile.json")
+        r4 = subprocess.run(
+            [sys.executable, calibrator, "--inputs", out_html, "--output", prof_json],
+            capture_output=True, text=True,
+        )
+        if r4.returncode != 0 or not os.path.isfile(prof_json):
+            print("[FAIL] Calibrator smoke check failed in {}:\n{}\n{}".format(skill_dir, r4.stdout, r4.stderr))
+            return False
+        r5 = subprocess.run(
+            [sys.executable, checker, "--input", example, "--profile", prof_json],
+            capture_output=True, text=True,
+        )
+        if r5.returncode != 0:
+            print("[FAIL] Profiled anti-AI check failed:\n{}\n{}".format(r5.stdout, r5.stderr))
+            return False
+
+        # Smoke-test optional WeChat Draft Box publisher (--dry-run offline check)
+        publisher = os.path.join(skill_dir, "scripts", "publish_wechat_draft.py")
+        r6 = subprocess.run(
+            [sys.executable, publisher, "--spec", example, "--dry-run"],
+            capture_output=True, text=True,
+        )
+        if r6.returncode != 0 or '"inline_base64_images_to_upload": 1' not in r6.stdout:
+            print("[FAIL] Publisher dry-run smoke check failed:\n{}\n{}".format(r6.stdout, r6.stderr))
+            return False
 
     print("[PASS] Verified agentskills.io compliance & standalone scripts at {}".format(skill_dir))
     return True

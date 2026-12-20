@@ -2,33 +2,39 @@
 name: wechat-content-pipeline
 description: >-
   End-to-end WeChat Official Account (微信公众号) content pipeline: picks practical
-  trending topics via TrendRadar (MCP, local SQLite, or live hot lists + tech RSS),
-  drafts in a hands-on tech-blogger style, runs an automated anti-AI-tone (去 AI 化)
-  lint, and renders inline-styled 677px WeChat HTML with an embedded footer QR banner.
-  Use when the user asks to 找选题写公众号, 用 TrendRadar 选题成文, 写公众号文章并排版,
-  去 AI 味/去 AI 化, 转公众号 HTML, or mentions WeChat article, 推文, 自媒体选题, trending topics.
+  trending topics via TrendRadar (MCP, local SQLite, or live hot lists + tech RSS)
+  with HKR screening, or turns raw materials (briefs, PDFs, links, transcripts, notes)
+  into hands-on tech-blogger drafts with clear human-vs-AI fact boundaries, supports
+  optional personal corpus style calibration, runs a 4-layer anti-AI-tone (去 AI 化)
+  audit + lint, renders inline-styled 677px WeChat HTML with an embedded footer QR,
+  and optionally pushes to WeChat Draft Box ONLY when explicitly requested. Use for
+  找选题写公众号, TrendRadar 选题成文, 写公众号文章/续写/扩写, 去 AI 味, 转公众号 HTML,
+  or 推送公众号草稿箱. Do NOT use for short posts (小红书/推特/朋友圈) or repo READMEs.
 license: Apache-2.0
 compatibility: >-
   Requires Python 3.8+ (standard library only, no pip packages). Live topic fetching
-  needs internet access; local SQLite reading, anti-AI linting and HTML rendering
-  work fully offline.
+  and opt-in WeChat Draft Box pushing need internet access; local SQLite reading,
+  corpus calibration, anti-AI linting and HTML rendering work fully offline.
 metadata:
   author: Cratosw
-  version: "1.1.0"
-  homepage: "https://github.com/Cratosw/social-post-creator"
+  version: "1.3.0"
+  homepage: "https://github.com/Cratosw/cratosw-skills"
 ---
 
 # 自媒体选题到微信公众号成文流水线
 
-「热点发现 → 选题拍板 → 实战风格成稿 → 去 AI 化体检 → 公众号内联 HTML 排版」五阶段标准工作流。
+「热点发现与 HKR 质检 → 人机边界确认与实战成稿 → 四层去 AI 化体检 → 公众号内联 HTML 排版 → 交付核验」五阶段标准工作流。
+
+> **叙述者纪律**：始终以当前用户本人的第一人称视角写作，不冒充示例作者，不把示例库中的个人经历或典故当成用户事实。
 
 ## 运行约定
 
 - 本文所有路径（`scripts/`、`references/`、`assets/`）均**相对于本 Skill 根目录**（即 `SKILL.md` 所在目录）。执行脚本时请拼接为绝对路径，或先 `cd` 到该目录；输出文件写到用户当前工作区，不要写进 Skill 目录。
 - 仅需 Python 3.8+ 标准库。macOS/Linux 若没有 `python` 命令，改用 `python3`；Windows 可用 `py -3`。
 - 所有脚本支持 `--help`；失败时输出到 stderr 并返回非 0 退出码。
+- **快捷入口**：用户若已自带明确选题或原始素材（PDF、brief、新闻链接、语音转文字、零散笔记或待改写的初稿），跳过热点抓取，直接用 HKR 质检评估角度后进入阶段二。
 
-## 阶段一：选题抓取与筛选
+## 阶段一：选题抓取与 HKR 筛选
 
 先读 [references/trendradar-guide.md](references/trendradar-guide.md)，按优先级选择数据源：
 
@@ -44,27 +50,55 @@ metadata:
      --keywords "AI,开源,工具,模型,效率" --top 15 --output topics.json
    ```
 
-打分模型：实用 40% / 相关 27% / 热度 18% / 时效 15%；知乎、B站、科技 RSS 加权，财经平台降权；标题命中「监管/市值/股价/融资/芯片…」等非实用词每个扣 12 分。
+定量打分：实用 40% / 相关 27% / 热度 18% / 时效 15%；知乎、B站、科技 RSS 加权，财经平台降权；标题命中「监管/市值/股价/融资/芯片…」等非实用词每个扣 12 分。
 
-**交给用户拍板**：挑 3–5 个「读者能落地动作」的选题，每条列出来源、切入角度（上手实操 / 痛点排雷 / 对比实测 / 避坑拆解）、读者能带走什么、需补充的素材。**用户确认（或已指定主题）后再写。**
+定性质检（**HKR 质检法**）：每个推荐选题至少满足 **H（有趣/有悬念）**、**K（有信息量/可落地）**、**R（有情绪共鸣）** 中的两项；只占一项时先调整切入角，三项皆无则淘汰。
 
-## 阶段二：撰写初稿
+**交给用户拍板**：挑 3–5 个「读者能落地动作」的选题，每条列出来源与 HKR 命中项、切入角度与原型（上手实操 / 痛点排雷·调查实验 / 对比实测 / 避坑拆解·方法论）、读者能带走什么、需用户补充的素材。**用户确认（或已指定主题）后再写。**
 
-先读 [references/writing-style-dna.md](references/writing-style-dna.md)。
+## 阶段二：分清人机边界与撰写初稿
 
-- **5 段式**：导读（50–100 字痛点 + 解法）→ 一句话定概念 → 分步实操（参数表 / `A → B → C ✅` 流程条 / 可复制提示词或命令 / 能动与别动的边界）→ 实测数据 → 避坑贴士 + `🎯 总结一句话`。
-- **事实纪律**：命令、路径、版本号必须准确；**严禁编造实测数据**，缺失时写 `[待补充实测数据/截图]`。
-- 保存为 `draft.md`，或按 [references/examples/example-spec.json](references/examples/example-spec.json) 写成 Spec JSON（支持指标卡、表格、提示词卡等组件）。
+先读 [references/writing-style-dna.md](references/writing-style-dna.md)，并按需查阅 [references/style-examples.md](references/style-examples.md) 对应片段找节奏标尺（**只学句法与节奏，严禁照搬示例经历与典故**）。
 
-## 阶段三：去 AI 化体检
+- **可选：个人历史语料校准**（当用户提供了过往满意文章 `.md`/`.txt`/`.html` 想贴合个人节奏时，详参 [references/wechat-publish-and-calibration.md](references/wechat-publish-and-calibration.md)）：
+  ```bash
+  python scripts/calibrate_style_profile.py --dir "<历史文章目录>" --output style-profile.json --md-output style-profile.md
+  ```
+  根据输出的句长、单句成段比例、结构偏好与个人高频转场词对齐文风，并在阶段三传 `--profile style-profile.json`。
 
-先读 [references/anti-ai-checklist.md](references/anti-ai-checklist.md)，再运行：
+### 2.1 分清哪些必须来自用户（编不出来，一编就假）
+
+动笔前先核对素材里有没有这四样：
+- **第一手观察与真实实测经历**（具体耗时、报错、踩坑过程）
+- **核心创意角度与个人真实判断**（可以给候选让用户挑，最终判断归用户）
+- **真实体感情绪**（「跑完一看只用了 15 分钟，我愣了一下」，而非「我感到震撼」）
+- **具体事实与数字来源**（版本号、命令、路径、报价必须核实，核实不了不写或标明）
+
+缺素材时的处理策略：
+- **先问，一次问完，最多 3 个问题**（如：核心想讲哪几点？有没有亲身踩坑/实测经历？最让你意外或想吐槽的地方是什么？）。
+- **若用户要求直接写、不想被问**：只用已给素材和可核实资料写出完整成立的文章，**绝不替用户编造第一人称实测、购买或对话**；仅在补入真实体验会明显加分的位置留极少量可删除占位（如 `（待补：你的真实实测截图或感受，不补可直接删掉这行）`），确保删掉后上下文依然自然接得上。
+- **AI 可以放手做的部分**：核实事实与补充背景知识、找证据/类比、按确定角度拆解步骤、梳理波动节奏与扣主线句、制作参数表/提示词卡/命令块。
+
+### 2.2 定原型成稿
+
+根据选题从四种实战原型中择一成稿（详参 `writing-style-dna.md`）：
+- **上手实操型**（默认 5 段式）：导读（50–100 字痛点 + 解法）→ 一句话定概念 → 分步实操（参数表 / `A → B → C ✅` 流程条 / 可复制提示词或命令 / 能动与别动的边界）→ 实测数据 → 避坑贴士 + `🎯 总结一句话`。
+- **痛点排雷 / 调查实验型**：具体痛点切入 → 亲自排查/实验过程叙事 → 层层递进发现 → 可复制方案与数据对比 → 边界提醒 + 一句话收束。
+- **对比实测型**：真实任务场景 → **逐一展示 + 升番排序**（逐个点评、从弱到强把最炸的留最后）→ 参数/结果对比表 → 明确站队。
+- **避坑拆解 / 方法论型**：谦逊铺垫 → 先承认对立面处境合理 → 每节落地今天能执行的动作 → 坦诚说明学习成本与常见失败点 → 一句话收束。
+
+保存为 `draft.md`，或按 [references/examples/example-spec.json](references/examples/example-spec.json) 写成 Spec JSON（支持指标卡、表格、提示词卡等组件）。
+
+## 阶段三：四层去 AI 化体检
+
+先按 [references/anti-ai-checklist.md](references/anti-ai-checklist.md) 依次过一遍**四层审校**（第一层硬性规则 → 第二层风格与节奏 → 第三层内容与原型完整度 → 第四层活人感终审），再运行静态脚本复检：
 
 ```bash
+# 默认标准阈值（若做过个人语料校准则追加 --profile style-profile.json）
 python scripts/check_ai_taste.py --input draft.md
 ```
 
-放行门槛：AI 味评分 ≤ 20、高危词命中 = 0、硬细节 ≥ 6 处/千字。退出码 `2` 表示未通过：按报告位置逐条重写（拆长句、去「首先/其次/最后」、空话换数字、砍鸡汤结尾），**复检通过后才能排版**。
+放行门槛：AI 味评分 ≤ 20、高危词命中 = 0、硬细节 ≥ 6 处/千字。退出码 `2` 表示未通过：按报告位置逐条重写（清高频 AI 词、拆长句、去「首先/其次/最后」、补具体工具名与硬细节、砍鸡汤结尾），**复检通过后才能排版**。
 
 ## 阶段四：公众号排版
 
@@ -75,11 +109,11 @@ python scripts/check_ai_taste.py --input draft.md
 python scripts/render_wechat_article.py --markdown draft.md --output article.html \
   --author "<作者名>" --date "<YYYY年M月D日>" --theme violet
 
-# 正文粘贴版（标题在公众号后台填写，浏览器打开后全选复制即可）
-python scripts/render_wechat_article.py --markdown draft.md --output article-body.html --no-header
+# 正文粘贴版（标题在公众号后台填写，含外链时加 --link-footnotes 自动附参考链接，浏览器打开后全选复制即可）
+python scripts/render_wechat_article.py --markdown draft.md --output article-body.html --no-header --link-footnotes
 ```
 
-- 也可用 `--spec spec.json` 代替 `--markdown`；主题可选 `violet` / `tech-blue` / `emerald` / `slate`。
+- `draft.md` 原生支持顶部 YAML Frontmatter、`> 导读`、```` ```prompt:标题 ````、```` ```flow ````、```` ```metrics ````（`标签 | 数值 | 备注`）及 `- ✅` 清单；也可用 `--spec spec.json` 代替 `--markdown`；主题可选 `violet` / `tech-blue` / `emerald` / `slate`。
 - [assets/footer-qr.png](assets/footer-qr.png) 会**自动 base64 内嵌**到文末。替换用 `--footer-qr <path>`；除非用户明确要求，不要加 `--no-footer-qr`。
 - 作者名未知时询问用户或省略 `--author`，不要臆造。
 
@@ -87,7 +121,23 @@ python scripts/render_wechat_article.py --markdown draft.md --output article-bod
 
 1. 确认渲染输出含 `footer_qr=footer-qr.png`，HTML 中无 `<style>` 标签、无残留 `**`（代码块除外）。
 2. 同时交付预览版与正文粘贴版。
-3. 向用户汇报：切入角度、体检得分、HTML 路径、待补充的实测素材。
+3. **精简交付说明**（不附冗长评分表，只交代发前必须知道的事）：
+   - 切入角度、体检得分、两版 HTML 路径；
+   - 有几处待补标记（`[待补充...]` 或可删除体验占位）；
+   - 哪几句是替用户下的判断、哪些数字是推算出来的；
+   - 引用公开事实时，仅列出支撑核心结论的 2–3 条关键出处。
+
+## 可选阶段六：推送至微信公众号草稿箱（仅限用户明确要求时）
+
+> **推送铁律**：**默认绝不执行推送！**只有当用户明确要求「推送到公众号 / 上传草稿箱」时才读取 [references/wechat-publish-and-calibration.md](references/wechat-publish-and-calibration.md) 并调用 `publish_wechat_draft.py`。脚本只写入公众号**草稿箱**（自动将内嵌二维码与本地截图上传至微信 `mmbiz.qpic.cn` 图床），绝不直接群发。
+
+```bash
+# 1. 先跑离线预检（不发网络请求）
+python scripts/publish_wechat_draft.py --markdown draft.md --cover "<封面图路径>" --link-footnotes --dry-run
+
+# 2. 用户确认且已配置 WECHAT_APPID / WECHAT_SECRET（或 --env-file）后正式推入草稿箱
+python scripts/publish_wechat_draft.py --markdown draft.md --cover "<封面图路径>" --author "<作者名>" --link-footnotes
+```
 
 ## 常见问题
 
@@ -95,5 +145,6 @@ python scripts/render_wechat_article.py --markdown draft.md --output article-bod
 |---|---|
 | 实时抓取部分源 `[WARN] ... skipped` | 正常容错，其余源照常参与打分；全部失败时检查网络/代理，或改用 `--db-dir` |
 | 候选池里仍有非实用话题 | 追加 `--penalty-keywords "词1,词2"` 或 `--only-matched` |
-| 体检反复不过 | 优先处理「高危词」与「长难句」两类；提示词/代码块不参与检测 |
+| 体检反复不过 | 优先清除「高危 AI 词」「空泛工具名」「长难句」三类；若为用户真实口癖可用 `calibrate_style_profile.py --allow-words` 校准 |
 | 粘贴到公众号后样式丢失 | 使用 `--no-header` 版本，在浏览器中打开后全选复制，而不是复制源码 |
+| 推送草稿箱报 `errcode 40164` | 将报错提示中的本机出口 IP 加入「公众号后台 → 设置与开发 → 基本配置 → IP 白名单」 |

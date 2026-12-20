@@ -1,18 +1,18 @@
 {
-  "name": "social-post-creator",
+  "name": "cratosw-skills",
   "owner": {
     "name": "Cratosw"
   },
   "metadata": {
-    "description": "WeChat Official Account content pipeline skills (TrendRadar topics -> anti-AI drafting -> inline WeChat HTML).",
-    "version": "1.1.0"
+    "description": "Cratosw Agent Skills collection: WeChat Official Account content pipeline (TrendRadar + HKR topics -> practical drafting + optional corpus calibration -> 4-layer anti-AI audit -> inline WeChat HTML + opt-in Draft Box push).",
+    "version": "1.3.0"
   },
   "plugins": [
     {
       "name": "wechat-content-pipeline",
       "source": "./",
-      "description": "TrendRadar topic selection, anti-AI-tone writing and WeChat inline-HTML rendering with footer QR.",
-      "version": "1.1.0",
+      "description": "TrendRadar + HKR topic screening, raw-material drafting, optional corpus calibration, 4-layer anti-AI audit, 677px WeChat HTML rendering, and opt-in WeChat Draft Box publishing.",
+      "version": "1.3.0",
       "license": "Apache-2.0",
       "strict": false,
       "skills": ["./skills/wechat-content-pipeline"]

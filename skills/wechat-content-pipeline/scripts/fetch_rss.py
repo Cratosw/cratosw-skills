@@ -22,6 +22,7 @@ Usage:
 import argparse
 import datetime
 import email.utils
+import html
 import json
 import os
 import re
@@ -63,6 +64,7 @@ def _clean_text(raw):
     if not raw:
         return ""
     txt = re.sub(r"<[^>]+>", " ", raw)
+    txt = html.unescape(txt)
     txt = re.sub(r"\s+", " ", txt).strip()
     return txt
 

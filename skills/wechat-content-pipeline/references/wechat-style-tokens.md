@@ -16,9 +16,14 @@
    - `info`（默认 / `💡`）：主色浅底（如 `#F5F2FF` + `#7C66F2` 竖条）
    - `warn`（`⚠️`）：暖琥珀浅底（`#FFF8EB` + `#D97706` 竖条 + `#92400E` 文字）
    - `tip`（`🎯` / `✅`）：清新绿浅底（`#EFFAF3` + `#059669` 竖条 + `#065F46` 文字）
-4. **双输入支持**：同时支持 `--markdown article.md`（写完直接排）和 `--spec spec.json`（精细控制），且完全向后兼容 `wechat-article-style` 的旧版 `spec.json`。
-5. **图片与 `assets/footer-qr.png` 深度集成**：
-   - 正文图片支持本地路径自动转 base64 内嵌 + 可选灰色居中图注（`caption`）。
+4. **双输入与全组件 Markdown 语法**：同时支持 `--markdown article.md`（写完直接排）和 `--spec spec.json`（精细控制），且 Markdown 原生支持全部实战组件：
+   - 顶部可选 YAML Frontmatter（`title`、`subtitle`、`lead`、`author`、`date`、`theme`、`footer`）
+   - 首章前的 `> 引用块`（或 `导读：...`）渲染为导读框；正文中段 `---` 渲染为分隔线，文末 `---` 后 1–3 行短元信息渲染为页脚
+   - ```` ```prompt:自定义标题 ```` → 可复制提示词卡；```` ```flow ```` → 流程条；```` ```metrics ````（每行 `标签 | 数值 | 备注`）→ 核心数据对比卡
+   - `- [x] 条目` 或 `- ✅ 条目` → `check` 样式清单
+5. **微信外链防丢与图片/`assets/footer-qr.png` 深度集成**：
+   - 微信公众号后台会屏蔽大多数外部域名的 `<a>` 点击跳转：文内隐藏了域名的外链建议加 `--link-footnotes`，自动在文末生成「参考链接（微信内请复制访问）」编号脚注。
+   - 正文图片支持本地路径自动转 base64 内嵌 + 可选灰色居中图注（`caption`）；缺失图片自动在终端 `[WARN]` 提醒。
    - **底部关注图 `assets/footer-qr.png` 默认自动内嵌在页脚下方**（`1080×371` 横幅自适应 `max-width:100%` 居中圆角展示），无需每次手动传参；如需替换传 `--footer-qr <path>`，仅在显式传 `--no-footer-qr` 时才隐藏。
 
 ## 2. 色系主题预设（`--theme`）

@@ -1,8 +1,8 @@
-# social-post-creator
+# cratosw-skills
 
 [![Agent Skills](https://img.shields.io/badge/Agent%20Skills-agentskills.io-black)](https://agentskills.io) ![License](https://img.shields.io/badge/license-Apache--2.0-blue) ![Python](https://img.shields.io/badge/python-3.8%2B%20stdlib%20only-green)
 
-遵循 [Agent Skills](https://agentskills.io/) 开放标准的微信公众号内容生产 Skill：**TrendRadar 选题 → 实战风格成稿 → 去 AI 化体检 → 内联 HTML 排版（自动内嵌文末二维码）**。纯 Python 标准库，无需 `pip install`。
+遵循 [Agent Skills](https://agentskills.io/) 开放标准的微信公众号内容生产 Skill（`wechat-content-pipeline` v1.3.0）：**TrendRadar + HKR 选题（或直接由 PDF/链接/笔记素材切入） → 四原型实战风格成稿（可选个人历史语料校准） → 四层去 AI 化体检 → 677px 微信内联 HTML 排版 → 按需推送公众号草稿箱（仅在明确指令下执行）**。纯 Python 标准库，无需 `pip install`。
 
 ## 安装
 
@@ -10,23 +10,23 @@
 
 ```bash
 # 交互式：自动检测本机已安装的 Agent
-npx skills add Cratosw/social-post-creator
+npx skills add Cratosw/cratosw-skills
 
 # 指定 Agent，全局安装
-npx skills add Cratosw/social-post-creator -g -a claude-code -a codex -a cursor -a qoder -a kimi-code-cli -a codebuddy
+npx skills add Cratosw/cratosw-skills -g -a claude-code -a codex -a cursor -a qoder -a kimi-code-cli -a codebuddy
 ```
 
 ### 方式二：Claude Code 插件市场
 
 ```text
-/plugin marketplace add Cratosw/social-post-creator
-/plugin install wechat-content-pipeline@social-post-creator
+/plugin marketplace add Cratosw/cratosw-skills
+/plugin install wechat-content-pipeline@cratosw-skills
 ```
 
 ### 方式三：无 Node.js 环境（`install.py`）
 
 ```bash
-git clone https://github.com/Cratosw/social-post-creator.git && cd social-post-creator
+git clone https://github.com/Cratosw/cratosw-skills.git && cd cratosw-skills
 python install.py --list-agents                       # 查看支持的 Agent 与路径
 python install.py --agent universal --verify          # ~/.agents/skills（Codex/Cursor/Qoder/Kimi Code 等共用）
 python install.py --agent claude-code --agent codebuddy --agent iflow --verify
@@ -55,15 +55,16 @@ python install.py --agent universal --uninstall
 安装后在 Agent 中直接说：
 
 - 「用 TrendRadar 找今天的选题写一篇公众号文章」
-- 「把这篇草稿去 AI 味，排成公众号 HTML」
+- 「先用 `./my-articles` 里的旧文校准我的写作节奏，再根据这份笔记写公众号长文」
+- 「把这篇草稿去 AI 味，排成公众号 HTML，并推送到我的公众号草稿箱」
 
 ## 目录结构
 
 ```text
 skills/wechat-content-pipeline/        # 标准 Skill 包（agentskills.io）
-├── SKILL.md                           # frontmatter + 五阶段工作流
-├── scripts/                           # fetch_rss / fetch_trendradar_topics / check_ai_taste / render_wechat_article
-├── references/                        # 选题指南、风格 DNA、去 AI 清单、排版令牌、示例 spec
+├── SKILL.md                           # frontmatter + 双入口工作流 + 可选语料校准/草稿箱推送
+├── scripts/                           # fetch_rss / fetch_trendradar_topics / calibrate_style_profile / check_ai_taste / render_wechat_article / publish_wechat_draft
+├── references/                        # 选题+HKR指南、四原型风格 DNA、句法示例库、四层去 AI 清单、排版令牌、校准与草稿箱推送指南、示例 spec
 ├── assets/footer-qr.png               # 自动内嵌的文末关注图
 └── agents/openai.yaml                 # Codex UI 元数据（可选）
 .claude-plugin/marketplace.json        # Claude Code 插件市场清单

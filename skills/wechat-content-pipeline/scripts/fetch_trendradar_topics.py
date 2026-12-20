@@ -469,10 +469,13 @@ def cluster_and_score(items, keywords, exclude_keywords, penalty_keywords, penal
         penalty = round(len(penalty_hits) * penalty_points, 1)
 
         total = round(max(0.0, practicality + relevance + popularity + freshness - penalty), 1)
+        hkr_tags = estimate_hkr(cl["title"], full_text, strong_hits, p_count, rank)
         angle = suggest_angle(cl["title"], matched_kws, strong_hits)
 
         scored.append({
             "score": total,
+            "hkr": "+".join(hkr_tags) if hkr_tags else "-",
+            "hkr_count": len(hkr_tags),
             "title": cl["title"],
             "platforms": list(cl["platforms"].values()),
             "platform_count": p_count,
@@ -498,17 +501,39 @@ def cluster_and_score(items, keywords, exclude_keywords, penalty_keywords, penal
     return scored
 
 
+def estimate_hkr(title, full_text, strong_hits, platform_count, best_rank):
+    """Heuristic HKR (Happy / Knowledge / Resonance) pre-screening tags for Stage 1."""
+    low = title.lower()
+    tags = []
+    # H (Happy / Curiosity / Suspense)
+    if (
+        any(w in low for w in ("？", "?", "为什么", "为何", "居然", "竟然", "揭秘", "实测", "对比", "vs", "开源", "首发", "新版本", "玩法", "技巧", "神奇", "意外"))
+        or best_rank <= 5
+    ):
+        tags.append("H")
+    # K (Knowledge / Actionable value)
+    if strong_hits or any(w in full_text for w in ("指南", "教程", "配置", "原理", "架构", "代码", "文档", "api", "prompt", "排查")):
+        tags.append("K")
+    # R (Resonance / Shared pain point or multi-platform buzz)
+    if (
+        platform_count >= 2
+        or any(w in low for w in ("卡顿", "报错", "崩了", "踩坑", "避坑", "平替", "免费", "收费", "省钱", "省时", "便宜", "涨价", "限流", "效率", "打工人", "程序员", "焦虑", "替代"))
+    ):
+        tags.append("R")
+    return tags
+
+
 def suggest_angle(title, matched_kws, strong_hits):
     low = title.lower()
-    if any(w in low for w in ("开源", "github", "发布", "更新", "上线", "新版本", "模型", "agent", "mcp", "cli", "插件", "release", "introducing")):
-        return "上手实操型（怎么配、怎么用 + 真实任务实测）"
-    if any(w in low for w in ("卡顿", "报错", "崩了", "漏洞", "故障", "翻车", "限流", "收费", "封号", "避坑")):
-        return "痛点排雷型（只读排查 + 避坑清单 + 替代方案）"
-    if any(w in low for w in ("对比", "vs", "评测", "跑分", "超越", "替代", "benchmark")):
-        return "对比实测型（同题实测 + 具体耗时/成本数据）"
-    if strong_hits or matched_kws:
-        return "效率拆解型（提炼可直接复制的提示词/步骤/边界）"
-    return "事件拆解型（剥离情绪，提炼对读者的实际影响与动作）"
+    if any(w in low for w in ("对比", "vs", "评测", "跑分", "超越", "横评", "benchmark")):
+        return "对比实测型（逐一展示 + 升番排序 + 同题耗时/效果表）"
+    if any(w in low for w in ("卡顿", "报错", "崩了", "漏洞", "故障", "翻车", "限流", "收费", "封号")):
+        return "痛点排雷 / 调查实验型（亲自排查叙事 + 层层发现 + 可复制解法）"
+    if any(w in low for w in ("避坑", "心得", "总结", "经验", "工作流", "方法", "习惯", "架构", "复盘")):
+        return "避坑拆解 / 方法论型（谦逊铺垫 + 坦诚学习成本 + 今日可执行动作）"
+    if any(w in low for w in ("开源", "github", "发布", "更新", "上线", "新版本", "模型", "agent", "mcp", "cli", "插件", "release", "introducing")) or strong_hits or matched_kws:
+        return "上手实操型（痛点导读 + 分步配置/提示词 + 能动与别动边界）"
+    return "痛点排雷 / 调查实验型（剥离情绪，亲自验证对读者的实际影响与动作）"
 
 
 def format_markdown(topics, mode_label, total_raw, rss_status=None):
@@ -530,8 +555,8 @@ def format_markdown(topics, mode_label, total_raw, rss_status=None):
 
     lines.extend([
         "",
-        "| # | 总分 | 实用/相关/热度/时效 | 扣分 | 热点标题 | 来源平台 | 推荐切入角度 |",
-        "|---:|---:|---|---:|---|---|---|",
+        "| # | 总分 | HKR | 实用/相关/热度/时效 | 扣分 | 热点标题 | 来源平台 | 推荐原型与切入角 |",
+        "|---:|---:|:---:|---|---:|---|---|---|",
     ])
     for idx, t in enumerate(topics, 1):
         sb = t["score_breakdown"]
@@ -543,8 +568,8 @@ def format_markdown(topics, mode_label, total_raw, rss_status=None):
         plats = " / ".join(t["platforms"][:3])
         if len(t["platforms"]) > 3:
             plats += " +{}".format(len(t["platforms"]) - 3)
-        lines.append("| {} | **{}** | {} | {} | {} | {} | {} |".format(
-            idx, t["score"], bd_str, pen_str, title_cell, plats, t["suggested_angle"]
+        lines.append("| {} | **{}** | `{}` | {} | {} | {} | {} | {} |".format(
+            idx, t["score"], t.get("hkr", "-"), bd_str, pen_str, title_cell, plats, t["suggested_angle"]
         ))
     return "\n".join(lines) + "\n"
 
@@ -557,7 +582,7 @@ def main():
     ap.add_argument("--api-url", default=DEFAULT_API_URL, help="NewsNow API URL (default: TrendRadar upstream)")
     ap.add_argument("--platforms", default="zhihu,bilibili-hot-search,weibo,toutiao,baidu,wallstreetcn-hot,cls-hot",
                     help="Comma-separated platform IDs")
-    ap.add_argument("--rss", action="store_true", help="Include tech RSS feeds via src/fetch_rss.py (max 25/feed, fault-tolerant)")
+    ap.add_argument("--rss", action="store_true", help="Include tech RSS feeds via scripts/fetch_rss.py (max 25/feed, fault-tolerant)")
     ap.add_argument("--max-rss-per-feed", type=int, default=25, help="Max items per RSS feed (default: 25)")
     ap.add_argument("--keywords", default="", help="Comma-separated target domain keywords for relevance scoring")
     ap.add_argument("--only-matched", action="store_true", help="Only keep topics matching at least one keyword")
