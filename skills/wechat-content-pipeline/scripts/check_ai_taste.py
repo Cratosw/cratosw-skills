@@ -64,7 +64,14 @@ COLLOQUIAL_KIT_WORDS = [
     "好消息是", "坏消息是", "说实话", "顺便说一句", "顺手提一句",
     "退一步讲", "换个角度看", "老实说", "讲真", "说真的",
     "不卖关子", "直接上干货", "重点来了", "你没看错", "听着有点绕", "别急着",
+    "挺克制", "搞炸", "绕不开", "顺手再看", "派上用场", "摊开讲",
 ]
+
+# P0 #4 (v1.4.1): Skepticism / missing-evidence questioning markers for digest / vendor case studies
+SKEPTICISM_RE = re.compile(
+    r"(?:没(?:有)?(?:公布|披露|交代|提(?:到|及)|给出|说明)|只报喜|盲区|误放行|误判率|判错了"
+    r"|单方面|厂商案例|缺少第二|交叉验证|局限在于|未披露|隐患在于|没说(?:的)?那一半|代价是)"
+)
 
 # Guard against verbatim copying of demo artifacts from writing-style-dna.md / style-examples.md
 STYLE_EXAMPLE_LEAKS = [
@@ -370,6 +377,7 @@ def analyze(doc, profile=None, mode="hands-on"):
 
     total_sentences = 0
     attribution_sentences = 0
+    skepticism_hits = 0
     sentence_lengths = []
     para_lengths = []
     single_sentence_paras = 0
@@ -455,6 +463,8 @@ def analyze(doc, profile=None, mode="hands-on"):
             if cnt:
                 colloquial_kit_counts[kw] = colloquial_kit_counts.get(kw, 0) + cnt
 
+        skepticism_hits += len(SKEPTICISM_RE.findall(text))
+
         # Sentence-level checks: long sentences + attribution ratio
         if not text.startswith(("📝", "```", "|", "##", "###")) and not loc.endswith(".heading"):
             for seg in re.split(r"[。！？!?；;\n]", text):
@@ -496,9 +506,10 @@ def analyze(doc, profile=None, mode="hands-on"):
     uniform_paragraphs = (len(para_lengths) >= 6 and para_cv < 0.32)
     imbalanced_single_para = (len(para_lengths) >= 8 and (single_para_ratio == 0.0 or single_para_ratio > 0.78))
 
-    # P0 #3 attribution ratio
+    # P0 #3 attribution ratio & P0 #4 digest skepticism check
     attribution_ratio = round(attribution_sentences / max(total_sentences, 1), 3)
     high_attribution = (total_sentences >= 8 and attribution_ratio > 0.30)
+    digest_no_skepticism = (mode == "digest" and total_cn_chars >= 600 and skepticism_hits == 0)
 
     # P1 #5 component density (max 2 kinds)
     component_overload = len(components) >= 3
@@ -558,6 +569,8 @@ def analyze(doc, profile=None, mode="hands-on"):
         score += 12
         if attribution_ratio > 0.45:
             score += 6
+    if digest_no_skepticism:
+        score += 8
 
     # P1 penalties
     if uniform_sentences:
@@ -602,6 +615,8 @@ def analyze(doc, profile=None, mode="hands-on"):
             "attribution_sentences": attribution_sentences,
             "ratio": attribution_ratio,
             "high_attribution": high_attribution,
+            "skepticism_hits": skepticism_hits,
+            "digest_no_skepticism": digest_no_skepticism,
         },
         "distribution": {
             "sentence_mean": sent_mean,
@@ -660,7 +675,7 @@ def print_report(result, path):
     kit = result["colloquial_kit"]
     st = result["structure"]
 
-    print("=== 去 AI 化体检报告（v1.4.0）：{} [mode={}] ===".format(os.path.basename(path), result["mode"]))
+    print("=== 去 AI 化体检报告（v1.4.1）：{} [mode={}] ===".format(os.path.basename(path), result["mode"]))
     print("判定：{}  |  AI 味评分：{}/100（≤20、高危词=0、占位≤1、hands-on 一手细节≥3 放行）".format(
         status, result["ai_taste_score"]
     ))
@@ -686,6 +701,9 @@ def print_report(result, path):
         print("\n[P0 转述比例过高（{:.1f}% > 30%）] 超过三成句子在转述第三方/官方说法，建议补一手验证或明示为资料整理型。".format(
             attr["ratio"] * 100
         ))
+
+    if attr.get("digest_no_skepticism"):
+        print("\n[P0 资料整理缺质疑预警] 厂商/公开案例天然只报喜；未检测到对原文盲区、误判率或隐藏代价的追问，容易读起来像工程版软文。")
 
     if result["high_risk_hits"]:
         print("\n[高危 AI 词命中（必须清除）]")
@@ -764,7 +782,7 @@ def print_report(result, path):
             print("  - {}: {}".format(ph["loc"], ph["placeholder"]))
 
     if result["passed"]:
-        print("\n[提示] 静态体检已过；定稿前仍须完成「对抗审稿」（哪段像转述 / 哪句是套话 / 删掉哪节不影响阅读）。")
+        print("\n[提示] 静态体检已过；定稿前仍须完成「对抗审稿」（哪段像转述 / 哪句是套话 / 删掉哪节不影响阅读 / 单一厂商信源是否追问了它没说的那一半）。")
 
 
 def main():
