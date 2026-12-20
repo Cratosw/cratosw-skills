@@ -1,0 +1,24 @@
+name: validate-skill
+
+on:
+  push:
+  pull_request:
+
+jobs:
+  validate:
+    strategy:
+      matrix:
+        os: [ubuntu-latest, windows-latest, macos-latest]
+        python: ["3.8", "3.12"]
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: ${{ matrix.python }}
+      - name: agentskills.io spec + smoke checks
+        run: python install.py --validate-only
+      - name: Isolated install (universal ~/.agents/skills layout)
+        run: python install.py --dir "${{ runner.temp }}/skills" --verify
+      - name: Render example from installed copy
+        run: python "${{ runner.temp }}/skills/wechat-content-pipeline/scripts/render_wechat_article.py" --spec "${{ runner.temp }}/skills/wechat-content-pipeline/references/examples/example-spec.json" --output "${{ runner.temp }}/out.html"

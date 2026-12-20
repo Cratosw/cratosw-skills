@@ -1,0 +1,21 @@
+{
+  "name": "social-post-creator",
+  "owner": {
+    "name": "Cratosw"
+  },
+  "metadata": {
+    "description": "WeChat Official Account content pipeline skills (TrendRadar topics -> anti-AI drafting -> inline WeChat HTML).",
+    "version": "1.1.0"
+  },
+  "plugins": [
+    {
+      "name": "wechat-content-pipeline",
+      "source": "./",
+      "description": "TrendRadar topic selection, anti-AI-tone writing and WeChat inline-HTML rendering with footer QR.",
+      "version": "1.1.0",
+      "license": "Apache-2.0",
+      "strict": false,
+      "skills": ["./skills/wechat-content-pipeline"]
+    }
+  ]
+}

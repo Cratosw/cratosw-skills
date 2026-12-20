@@ -1,0 +1,5 @@
+interface:
+  display_name: "自媒体选题到公众号成文"
+  short_description: "TrendRadar 热点选题 → 实战派去 AI 化写作 → 优化版微信公众号内联 HTML 排版（自动内嵌底部二维码）"
+  brand_color: "#7C66F2"
+  default_prompt: "Use $wechat-content-pipeline 从 TrendRadar 拉取今日热点，挑出 3 个适合技术/效率公众号的选题，确认后完成去 AI 化写作并输出微信公众号排版 HTML。"

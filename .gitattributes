@@ -1,0 +1,6 @@
+# Normalize line endings so skill content hashes (skills-lock.json) match on every OS
+* text=auto eol=lf
+*.png binary
+*.jpg binary
+*.gif binary
+*.webp binary

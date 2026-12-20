@@ -1,0 +1,13 @@
+# Generated article outputs & scratch files
+output/
+topics*.json
+draft*.md
+
+# Python cache
+__pycache__/
+*.py[cod]
+*$py.class
+
+# OS junk
+.DS_Store
+Thumbs.db
