@@ -318,6 +318,14 @@ def verify_install(skill_dir):
             print("[FAIL] Publisher dry-run smoke check failed:\n{}\n{}".format(r6.stdout, r6.stderr))
             return False
 
+    # Run repo regression test suite (positive human vs negative paraphrase/templated drafts) when validating source repo
+    reg_runner = os.path.join(REPO_ROOT, "tests", "run_regression.py")
+    if os.path.abspath(skill_dir) == os.path.abspath(SOURCE_SKILL_DIR) and os.path.isfile(reg_runner):
+        r7 = subprocess.run([sys.executable, reg_runner], capture_output=True, text=True)
+        if r7.returncode != 0:
+            print("[FAIL] Anti-AI regression suite failed:\n{}\n{}".format(r7.stdout, r7.stderr))
+            return False
+
     print("[PASS] Verified agentskills.io compliance & standalone scripts at {}".format(skill_dir))
     return True
 

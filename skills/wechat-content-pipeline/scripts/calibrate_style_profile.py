@@ -19,6 +19,7 @@ import datetime
 import glob
 import html
 import json
+import math
 import os
 import re
 import sys
@@ -55,6 +56,13 @@ def _percentile(sorted_vals, pct):
     idx = int(round((len(sorted_vals) - 1) * pct))
     idx = max(0, min(len(sorted_vals) - 1, idx))
     return sorted_vals[idx]
+
+
+def _std(vals):
+    if len(vals) < 2:
+        return 0.0
+    mean = sum(vals) / float(len(vals))
+    return math.sqrt(sum((x - mean) ** 2 for x in vals) / float(len(vals)))
 
 
 def extract_article_structure(path):
@@ -187,8 +195,10 @@ def calibrate(paths, allow_words=None, extra_ban_words=None):
     avg_sent = round(sum(sentence_lengths) / max(len(sentence_lengths), 1), 1)
     med_sent = _percentile(sentence_lengths, 0.50)
     p90_sent = _percentile(sentence_lengths, 0.90)
+    sent_std = round(_std(sentence_lengths), 1)
 
     avg_para = round(sum(para_lengths) / max(len(para_lengths), 1), 1)
+    para_std = round(_std(para_lengths), 1)
     single_para_ratio = round(single_sentence_paras / max(total_paras, 1), 2)
     headings_per_k = round(total_headings / k_factor, 1)
     bold_per_k = round(total_bolds / k_factor, 1)
@@ -228,7 +238,9 @@ def calibrate(paths, allow_words=None, extra_ban_words=None):
             "avg_sentence_cn_chars": avg_sent,
             "median_sentence_cn_chars": med_sent,
             "p90_sentence_cn_chars": p90_sent,
+            "sentence_len_std": sent_std,
             "avg_paragraph_cn_chars": avg_para,
+            "para_len_std": para_std,
             "single_sentence_para_ratio": single_para_ratio,
             "headings_per_1000_chars": headings_per_k,
             "bold_per_1000_chars": bold_per_k,
@@ -257,11 +269,11 @@ def format_profile_markdown(profile):
         "",
         "- 样本篇数：{} 篇（共 {} 汉字）".format(profile["sample_count"], profile["total_cn_chars"]),
         "- 结构偏好：**{}**（小标题 {}/千字）".format(m["structure_style"], m["headings_per_1000_chars"]),
-        "- 句长节奏：平均 **{}** 字 / 中位数 **{}** 字 / P90 **{}** 字".format(
-            m["avg_sentence_cn_chars"], m["median_sentence_cn_chars"], m["p90_sentence_cn_chars"]
+        "- 句长节奏：平均 **{}** 字 / 中位数 **{}** 字 / P90 **{}** 字 / 标准差 **{}**".format(
+            m["avg_sentence_cn_chars"], m["median_sentence_cn_chars"], m["p90_sentence_cn_chars"], m.get("sentence_len_std", 0)
         ),
-        "- 段落呼吸感：平均每段 **{}** 字，单句独立成段占比 **{}%**".format(
-            m["avg_paragraph_cn_chars"], int(round(m["single_sentence_para_ratio"] * 100))
+        "- 段落呼吸感：平均每段 **{}** 字（标准差 **{}**），单句独立成段占比 **{}%**".format(
+            m["avg_paragraph_cn_chars"], m.get("para_len_std", 0), int(round(m["single_sentence_para_ratio"] * 100))
         ),
         "- 扫读与互动：加粗锚点 **{}/千字** · 硬细节 **{}/千字** · 疑问句 **{}/千字**".format(
             m["bold_per_1000_chars"], m["evidence_per_1000_chars"], m["questions_per_1000_chars"]

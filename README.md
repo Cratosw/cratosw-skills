@@ -2,7 +2,7 @@
 
 [![Agent Skills](https://img.shields.io/badge/Agent%20Skills-agentskills.io-black)](https://agentskills.io) ![License](https://img.shields.io/badge/license-Apache--2.0-blue) ![Python](https://img.shields.io/badge/python-3.8%2B%20stdlib%20only-green)
 
-遵循 [Agent Skills](https://agentskills.io/) 开放标准的微信公众号内容生产 Skill（`wechat-content-pipeline` v1.3.0）：**TrendRadar + HKR 选题（或直接由 PDF/链接/笔记素材切入） → 四原型实战风格成稿（可选个人历史语料校准） → 四层去 AI 化体检 → 677px 微信内联 HTML 排版 → 按需推送公众号草稿箱（仅在明确指令下执行）**。纯 Python 标准库，无需 `pip install`。
+遵循 [Agent Skills](https://agentskills.io/) 开放标准的微信公众号内容生产 Skill（`wechat-content-pipeline` v1.4.0）：**TrendRadar + HKR 选题（或直接由 PDF/链接/笔记素材切入） → 首次默认个人语料校准 + 素材门禁成稿 → 对抗审稿 + 证据与分布去 AI 体检（一手细节分级、转述比例、句段方差、组件上限、口语轮换、结构序列） → 677px 微信内联 HTML 排版 → 按需推送公众号草稿箱（仅在明确指令下执行）**。纯 Python 标准库，无需 `pip install`。
 
 ## 安装
 
@@ -76,7 +76,8 @@ src/fetch_rss.py                       # 兼容入口（转发到 skill 内脚�
 ## 开发与校验
 
 ```bash
-python install.py --validate-only            # frontmatter / 命名 / 引用 / 脚本冒烟
+python install.py --validate-only            # frontmatter / 命名 / 引用 / 脚本冒烟 / 去 AI 回归集
+python tests/run_regression.py               # 单独跑正反例回归集（反例 >20 分拦截，正例 ≤20 分放行）
 # 可选：官方参考校验器
 pip install skills-ref && skills-ref validate skills/wechat-content-pipeline
 ```

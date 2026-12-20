@@ -1,17 +1,25 @@
 #!/usr/bin/env python3
 # -*- coding: utf-8 -*-
 """
-Static AI-taste detector & style linter for Chinese WeChat articles.
-Checks Markdown (.md) or article spec JSON (.json) against anti-AI rules
-and Cratosw's practical writing DNA.
+Evidence & distribution-aware AI-taste detector for Chinese WeChat articles (v1.4.0).
+Goes beyond cliche wordlists to check:
+  P0: First-hand vs second-hand vs format-only evidence grading, placeholder gate (>1 fails),
+      and third-party attribution/paraphrase ratio (>30% warns).
+  P1: Sentence & paragraph length distribution (std/CV + single-sentence para ratio),
+      pipeline component density (max 2 kinds), AI colloquial-kit rotation diversity,
+      and canonical archetype structure-sequence matching.
+
+Python 3.8+ standard library only.
 
 Usage:
   python check_ai_taste.py --input draft.md
-  python check_ai_taste.py --input spec.json --json
+  python check_ai_taste.py --input draft.md --mode digest
+  python check_ai_taste.py --input draft.md --profile style-profile.json --json
 """
 
 import argparse
 import json
+import math
 import os
 import re
 import sys
@@ -44,6 +52,18 @@ MEDIUM_RISK_PATTERNS = [
     ("套路排比句", r"不是[^。！？\n]{2,20}而是[^。！？\n]{2,25}"),
     ("空泛工具名", r"(某个(?:AI)?(?:工具|模型|软件|平台)|某款(?:AI)?(?:工具|软件)|相关技术|一款强大的)"),
     ("假设性编造", r"(比如有一次|举个例子[，,]?有一次|假设你有一个)"),
+    ("摘要/报道腔", r"(?:本文(?:将)?(?:拆解|剖析|探讨|带你|梳理|总结|介绍)|这篇文章(?:将)?(?:带你|为你|帮你|拆解)|并给出(?:一份|一套))"),
+    ("元话术表演", r"(?:先站到[^。！？\n]{1,12}一边|说句公道话|这里顺手提一句[^。！？\n]{0,12}[，,]?其实就)"),
+    ("强行类比腔", r"(?:这一招|这(?:个机制|套方案|种做法))很像[^。！？\n]{2,18}"),
+    ("书面/翻译腔", r"(?:症结(?:都在|在于)|正面解了|确凿[^。！？\n]{0,2}证据|提供(?:了)?有力(?:的)?支撑|形成(?:了)?良好(?:的)?)"),
+]
+
+# P1 #6: AI "human-like" colloquial kit words (real humans repeat 1-2 habits; AI rotates them evenly)
+COLLOQUIAL_KIT_WORDS = [
+    "坦率讲", "更坑的是", "画风变了", "丑话说在前面", "光说不练假把式",
+    "好消息是", "坏消息是", "说实话", "顺便说一句", "顺手提一句",
+    "退一步讲", "换个角度看", "老实说", "讲真", "说真的",
+    "不卖关子", "直接上干货", "重点来了", "你没看错", "听着有点绕", "别急着",
 ]
 
 # Guard against verbatim copying of demo artifacts from writing-style-dna.md / style-examples.md
@@ -56,35 +76,127 @@ STYLE_EXAMPLE_LEAKS = [
 
 PLACEHOLDER_PATTERN = re.compile(r"(?:\[待补[^\]]*\]|（待补[^）]*）|\(待补[^)]*\))")
 
-EVIDENCE_PATTERNS = [
-    r"\d+(?:\.\d+)?\s*(?:GB|MB|KB|TB|%|ms|s|秒|分钟|小时|天|行|个|次|元|美元|倍)",
-    r"(?:~\/|[A-Za-z]:\\|\/[a-zA-Z0-9_\-\.]+){1,}",
+# P0 #2: 3-tier evidence grading
+FIRST_HAND_PATTERNS = [
+    # First-person hands-on action + concrete measurement or failure outcome
+    r"(?:我(?:自己|这边|平时|昨晚|上周|刚才|实测|亲测|跑|试|测|踩|花|用|改|配)|自己(?:跑|试|测|踩|花|配)|本地(?:跑|测|试)|实测(?:下来|结果|耗时|用时|只用了|跑完)|亲测)[^。！？\n]{0,20}(?:\d+(?:\.\d+)?\s*(?:GB|MB|KB|TB|%|ms|s|秒|分钟|小时|天|行|个|次|元|美元|倍|份|条|轮|遍)|报错|失败|卡死|崩了|超时|回滚|翻车|拦截|拒绝)",
+    # Concrete before -> after measured delta
+    r"(?:从\s*\d+(?:\.\d+)?\s*(?:GB|MB|KB|TB|%|ms|s|秒|分钟|小时|天|行|个|次|元|倍)[^。！？\n]{0,10}(?:降到|涨到|缩到|升到|提到|变成|跌到|压到|→)\s*\d+|\d+(?:\.\d+)?\s*(?:GB|MB|KB|TB|%|ms|s|秒|分钟|小时)\s*→\s*\d+)",
+    # Real error codes / runtime exceptions / quoted error messages
+    r"(?:errcode\s*[:=]?\s*\d+|exit\s*code\s*[:=]?\s*[1-9]\d*|HTTP\s*[45]\d{2}|Traceback|Permission denied|EACCES|ENOENT|OOM|CUDA out of memory|报错[：:「\"'][^。！？\n]{2,35})",
+    # Explicit local test environment or concrete personal run count / timing
+    r"(?:实测环境|测试环境|跑了\s*\d+\s*(?:次|遍|轮|个|份)|测了\s*\d+\s*(?:次|遍|轮|个|份)|耗时\s*\d+(?:\.\d+)?\s*(?:ms|s|秒|分钟|小时)|只用了\s*\d+(?:\.\d+)?\s*(?:ms|s|秒|分钟|小时)|替代\s*\d+\s*(?:分钟|小时))",
+]
+
+SECOND_HAND_PATTERNS = [
+    r"\d+(?:\.\d+)?\s*(?:GB|MB|KB|TB|%|ms|s|秒|分钟|小时|天|行|个|次|元|美元|倍|万|亿)",
     r"v\d+\.\d+(?:\.\d+)?",
-    r"`[^`]{2,40}`",
     r"https?://[^\s\)\"']+",
 ]
 
+FORMAT_ONLY_PATTERNS = [
+    r"`[^`]{2,45}`",
+    r"(?:~\/|[A-Za-z]:\\|\/[a-zA-Z0-9_\-\.]+){1,}",
+]
 
-def load_text_lines(path):
+# P0 #3: Third-party attribution / paraphrase sentence detector
+ATTRIBUTION_RE = re.compile(
+    r"(?:官方(?:称|表示|公开|介绍|文档|案例|数据|给出|宣称|透露|披露|发布|博客)"
+    r"|据(?:报道|统计|介绍|披露|了解|测算|官方)"
+    r"|数据显示|公开(?:的)?(?:案例|资料|报告|数据|基准|测试)"
+    r"|案例(?:里|中)|原话|原文(?:提到|指出)"
+    r"|(?:指出|宣称|透露|披露|声称|表示)[：:，,]"
+    r"|(?:OpenAI|Google|Anthropic|Meta|Microsoft|Meesho|华为|阿里|腾讯|字节|苹果|英伟达|DeepSeek|SpannerCG)"
+    r"[^。！？\n]{0,12}(?:在案例里|在报告中|官方|公开|推出|发布|宣称|表示|称|指出|基于|用了|搭了|做了|开源))"
+)
+
+# P1 #7: Canonical archetype section sequences (L=lead, O=opposition, C=concept, S=steps/process, M=metrics/compare, P=pitfalls, E=summary ending)
+CANONICAL_SEQUENCES = {
+    "上手实操型": [
+        ["L", "C", "S", "M", "P", "E"],
+        ["L", "O", "C", "S", "M", "P", "E"],
+        ["L", "C", "S", "P", "E"],
+        ["L", "C", "S", "M", "E"],
+    ],
+    "痛点排雷型": [
+        ["L", "S", "M", "P", "E"],
+        ["L", "C", "S", "M", "P", "E"],
+    ],
+    "对比实测型": [
+        ["L", "S", "M", "E"],
+        ["L", "C", "S", "M", "E"],
+    ],
+    "避坑方法论型": [
+        ["L", "O", "S", "P", "E"],
+        ["L", "O", "C", "S", "P", "E"],
+        ["L", "O", "S", "M", "P", "E"],
+    ],
+}
+
+
+def _std(vals):
+    if len(vals) < 2:
+        return 0.0
+    mean = sum(vals) / float(len(vals))
+    var = sum((x - mean) ** 2 for x in vals) / float(len(vals))
+    return math.sqrt(var)
+
+
+def _classify_heading_slot(heading):
+    h = heading.strip()
+    if re.search(r"(什么时候|别折腾|谁不|小团队|不必|先说清楚|对立)", h):
+        return "O"
+    if re.search(r"(避坑|踩坑|预防针|注意|边界|红线|别动|能动|风险)", h):
+        return "P"
+    if re.search(r"(实测|效果|数据|指标|对比|值不值|复盘|结果|怎么看)", h):
+        return "M"
+    if re.search(r"(步骤|上手|实操|配置|怎么配|抄作业|接入|排查|实验|过程|第一|第二|第三|第四)", h):
+        return "S"
+    if re.search(r"(一句话|是什么|原理|背景|先搞清楚|看懂|为什么|机制)", h):
+        return "C"
+    return "X"
+
+
+def load_document(path):
+    """Load Markdown (.md) or spec JSON (.json) into structured lines, paragraphs, components & headings."""
     ext = os.path.splitext(path)[1].lower()
     with open(path, "r", encoding="utf-8") as f:
         raw = f.read()
 
+    lines = []
+    paragraphs = []
+    components = set()
+    headings = []
+    has_lead = False
+    has_summary_ending = False
+
     if ext == ".json":
         spec = json.loads(raw)
-        lines = []
+        if spec.get("lead"):
+            has_lead = True
         for top_key in ("title", "subtitle", "lead", "footer"):
             if spec.get(top_key):
-                lines.append((top_key, str(spec[top_key])))
+                txt = str(spec[top_key])
+                lines.append((top_key, txt))
+                if top_key == "lead":
+                    paragraphs.append((top_key, txt))
         for s_idx, sec in enumerate(spec.get("sections", []), 1):
             if sec.get("heading"):
-                lines.append((f"section[{s_idx}].heading", sec.get("heading", "")))
+                h_txt = sec.get("heading", "")
+                headings.append(h_txt)
+                lines.append((f"section[{s_idx}].heading", h_txt))
             for b_idx, blk in enumerate(sec.get("blocks", []), 1):
                 bt = blk.get("t", "p")
-                if bt in ("code", "img", "prompt"):
-                    continue
                 loc = f"section[{s_idx}].block[{b_idx}]"
+                if bt == "prompt":
+                    components.add("prompt_card")
+                    continue
+                if bt == "code" or bt == "img":
+                    continue
+                if bt == "flow":
+                    components.add("flow_bar")
                 if bt == "metrics":
+                    components.add("metrics_card")
                     parts = []
                     for item in blk.get("items", []):
                         if isinstance(item, dict):
@@ -105,14 +217,27 @@ def load_text_lines(path):
                     continue
                 txt = blk.get("text", "")
                 if isinstance(blk.get("items"), list):
+                    if blk.get("style") == "check" or any(str(x).lstrip().startswith(("✅", "⚠️")) for x in blk["items"]):
+                        components.add("emoji_checklist")
                     txt = " ".join(str(x) for x in blk["items"])
                 if txt:
+                    if "🎯" in txt and "总结一句话" in txt:
+                        components.add("summary_one_liner")
+                        has_summary_ending = True
                     lines.append((loc, txt))
-        return lines
+                    if bt in ("p", "note", "quote"):
+                        paragraphs.append((loc, txt))
+        return {
+            "lines": lines,
+            "paragraphs": paragraphs,
+            "components": components,
+            "headings": headings,
+            "has_lead": has_lead,
+            "has_summary_ending": has_summary_ending,
+        }
 
-    # Markdown: parse optional YAML frontmatter, skip fenced code/prompt blocks & 📝 prompt lines
+    # Markdown parsing
     raw_lines = raw.splitlines()
-    lines = []
     start_idx = 0
     if raw_lines and raw_lines[0].strip() == "---":
         for fm_i in range(1, len(raw_lines)):
@@ -120,25 +245,102 @@ def load_text_lines(path):
                 for k_i in range(1, fm_i):
                     fm_m = re.match(r"^(title|subtitle|lead)\s*:\s*(.+)$", raw_lines[k_i].strip())
                     if fm_m:
-                        lines.append((f"L{k_i + 1}", fm_m.group(2).strip().strip("\"'")))
+                        val = fm_m.group(2).strip().strip("\"'")
+                        lines.append((f"L{k_i + 1}", val))
+                        if fm_m.group(1) == "lead":
+                            has_lead = True
+                            paragraphs.append((f"L{k_i + 1}", val))
                 start_idx = fm_i + 1
                 break
 
     in_code = False
+    seen_heading = False
+    para_buf = []
+    para_start_loc = ""
+
+    def flush_para():
+        nonlocal para_start_loc
+        if para_buf:
+            paragraphs.append((para_start_loc, " ".join(para_buf)))
+            para_buf.clear()
+            para_start_loc = ""
+
     for offset, line in enumerate(raw_lines[start_idx:], start_idx + 1):
         stripped = line.strip()
+        loc = f"L{offset}"
         if stripped.startswith("```"):
+            flush_para()
+            if not in_code:
+                fence_lang = stripped[3:].strip().lower()
+                if fence_lang.startswith("prompt"):
+                    components.add("prompt_card")
+                elif fence_lang.startswith("metrics"):
+                    components.add("metrics_card")
+                elif fence_lang.startswith("flow"):
+                    components.add("flow_bar")
             in_code = not in_code
             continue
-        if in_code or not stripped:
+        if in_code:
+            continue
+        if not stripped or stripped in ("---", "***", "___"):
+            flush_para()
             continue
         if stripped.startswith("📝") and ("：" in stripped or ":" in stripped):
+            flush_para()
+            components.add("prompt_card")
             continue
-        lines.append((f"L{offset}", stripped))
-    return lines
+
+        lines.append((loc, stripped))
+
+        if re.match(r"^##\s+", stripped):
+            flush_para()
+            seen_heading = True
+            headings.append(re.sub(r"^##\s+", "", stripped).strip())
+            continue
+        if re.match(r"^###?\s+", stripped) or stripped.startswith("|"):
+            flush_para()
+            continue
+
+        if not seen_heading and (stripped.startswith(">") or stripped.startswith("导读")):
+            has_lead = True
+
+        if "🎯" in stripped and "总结一句话" in stripped:
+            components.add("summary_one_liner")
+            has_summary_ending = True
+
+        if re.match(r"^[-*+]\s+(?:\[[xX]\]|✅|⚠️)", stripped):
+            components.add("emoji_checklist")
+
+        if stripped.count("→") >= 2 and "✅" in stripped:
+            components.add("flow_bar")
+
+        # Accumulate prose paragraphs (treat list items & blockquotes as standalone blocks)
+        if stripped.startswith((">", "-", "*", "+")) or re.match(r"^\d+\.\s+", stripped):
+            flush_para()
+            clean = re.sub(r"^(?:>\s*|[-*+]\s+|\d+\.\s+)", "", stripped)
+            paragraphs.append((loc, clean))
+        else:
+            if not para_start_loc:
+                para_start_loc = loc
+            para_buf.append(stripped)
+
+    flush_para()
+    return {
+        "lines": lines,
+        "paragraphs": paragraphs,
+        "components": components,
+        "headings": headings,
+        "has_lead": has_lead,
+        "has_summary_ending": has_summary_ending,
+    }
 
 
-def analyze(lines, profile=None):
+def analyze(doc, profile=None, mode="hands-on"):
+    lines = doc["lines"]
+    paragraphs = doc["paragraphs"]
+    components = sorted(doc["components"])
+    headings = doc["headings"]
+
     lt = (profile or {}).get("lint_thresholds", {}) if isinstance(profile, dict) else {}
     max_sent_len = int(lt.get("max_sentence_cn_chars", 48))
     min_ev_per_k = float(lt.get("min_evidence_per_1000_chars", 6.0))
@@ -155,23 +357,80 @@ def analyze(lines, profile=None):
     med_hits = []
     long_sentences = []
     placeholders = []
+    parallel_lists = []
+    colloquial_kit_counts = {}
     sequence_markers = 0
     contrast_count = 0
     total_cn_chars = 0
-    evidence_count = 0
     bold_segments = 0
 
+    first_hand_count = 0
+    second_hand_count = 0
+    format_only_count = 0
+
+    total_sentences = 0
+    attribution_sentences = 0
+    sentence_lengths = []
+    para_lengths = []
+    single_sentence_paras = 0
+
     seq_re = re.compile(r"(?:^|[。！？!?；;\n]|^[-*+\d.、]+\s*)(?:首先|其次|再次|最后)[，,：:]")
+    list_item_re = re.compile(r"^(?:[-*+]|\d+\.)\s+(?:[✅⚠️💡🎯🔑⚡]\s*)?(?:\*\*)?([「“\"']?[\u4e00-\u9fff])")
+    bold_num_re = re.compile(r"^\*\*第[一二三四五][，,、：:]")
+
+    current_run = []
+    section_count = 0
+    current_sec_has_structured = False
+    structured_sections = 0
+
+    def _flush_list_run():
+        if len(current_run) >= 3:
+            leads = [c for _, c, _ in current_run]
+            freq = {}
+            for ch in leads:
+                freq[ch] = freq.get(ch, 0) + 1
+            for ch, cnt in freq.items():
+                if cnt >= 3:
+                    locs = [l for l, c, _ in current_run if c == ch]
+                    parallel_lists.append({
+                        "loc": "{}–{}".format(locs[0], locs[-1]),
+                        "prefix": ch,
+                        "count": cnt,
+                    })
+                    break
+        current_run.clear()
 
     for loc, text in lines:
         total_cn_chars += len(re.findall(r"[\u4e00-\u9fff]", text))
         bold_segments += len(re.findall(r"\*\*(.+?)\*\*", text))
 
+        if re.match(r"^##\s+", text) or loc.endswith(".heading"):
+            _flush_list_run()
+            if section_count > 0 and current_sec_has_structured:
+                structured_sections += 1
+            section_count += 1
+            current_sec_has_structured = False
+        else:
+            lm = list_item_re.match(text)
+            if lm:
+                lead_ch = lm.group(1).lstrip("「“\"'")
+                current_run.append((loc, lead_ch, text[:50]))
+                current_sec_has_structured = True
+            else:
+                _flush_list_run()
+                if bold_num_re.match(text):
+                    current_sec_has_structured = True
+
         for pm in PLACEHOLDER_PATTERN.finditer(text):
             placeholders.append({"loc": loc, "placeholder": pm.group(0)})
 
-        for pat in EVIDENCE_PATTERNS:
-            evidence_count += len(re.findall(pat, text))
+        # P0 #2: 3-tier evidence counting
+        for pat in FIRST_HAND_PATTERNS:
+            first_hand_count += len(re.findall(pat, text))
+        for pat in SECOND_HAND_PATTERNS:
+            second_hand_count += len(re.findall(pat, text))
+        for pat in FORMAT_ONLY_PATTERNS:
+            format_only_count += len(re.findall(pat, text))
 
         sequence_markers += len(seq_re.findall(text))
 
@@ -188,15 +447,85 @@ def analyze(lines, profile=None):
                 if label == "套路排比句":
                     contrast_count += 1
                     if contrast_count <= 1:
-                        continue  # Allow 1 strong contrast per article
+                        continue
                 med_hits.append({"loc": loc, "type": label, "match": m.group(0), "snippet": text[:60]})
 
-        # Check overly long Chinese sentences (>max_sent_len chars without punctuation break)
-        if not text.startswith(("📝", "```", "|")):
+        for kw in COLLOQUIAL_KIT_WORDS:
+            cnt = text.count(kw)
+            if cnt:
+                colloquial_kit_counts[kw] = colloquial_kit_counts.get(kw, 0) + cnt
+
+        # Sentence-level checks: long sentences + attribution ratio
+        if not text.startswith(("📝", "```", "|", "##", "###")) and not loc.endswith(".heading"):
             for seg in re.split(r"[。！？!?；;\n]", text):
-                cn_len = len(re.findall(r"[\u4e00-\u9fff]", seg))
+                seg_s = seg.strip()
+                cn_len = len(re.findall(r"[\u4e00-\u9fff]", seg_s))
+                if cn_len >= 4:
+                    total_sentences += 1
+                    sentence_lengths.append(cn_len)
+                    if ATTRIBUTION_RE.search(seg_s):
+                        attribution_sentences += 1
                 if cn_len > max_sent_len:
-                    long_sentences.append({"loc": loc, "cn_len": cn_len, "snippet": seg[:55] + "…"})
+                    long_sentences.append({"loc": loc, "cn_len": cn_len, "snippet": seg_s[:55] + "…"})
+
+    # Paragraph-level distribution (P1 #4)
+    for _loc, ptext in paragraphs:
+        cn_p = len(re.findall(r"[\u4e00-\u9fff]", ptext))
+        if cn_p >= 6:
+            para_lengths.append(cn_p)
+            p_sents = [s for s in re.split(r"[。！？!?；;\n]", ptext) if len(re.findall(r"[\u4e00-\u9fff]", s)) >= 4]
+            if len(p_sents) == 1:
+                single_sentence_paras += 1
+
+    _flush_list_run()
+    if section_count > 0 and current_sec_has_structured:
+        structured_sections += 1
+    template_symmetry = (section_count >= 4 and structured_sections >= 3 and (structured_sections / section_count) >= 0.65)
+
+    # P1 #4 distribution metrics
+    sent_mean = round(sum(sentence_lengths) / max(len(sentence_lengths), 1), 1)
+    sent_std = round(_std(sentence_lengths), 1)
+    sent_cv = round(sent_std / max(sent_mean, 1.0), 2)
+
+    para_mean = round(sum(para_lengths) / max(len(para_lengths), 1), 1)
+    para_std = round(_std(para_lengths), 1)
+    para_cv = round(para_std / max(para_mean, 1.0), 2)
+    single_para_ratio = round(single_sentence_paras / max(len(para_lengths), 1), 2)
+
+    uniform_sentences = (len(sentence_lengths) >= 12 and (sent_std < 7.0 or sent_cv < 0.28))
+    uniform_paragraphs = (len(para_lengths) >= 6 and para_cv < 0.32)
+    imbalanced_single_para = (len(para_lengths) >= 8 and (single_para_ratio == 0.0 or single_para_ratio > 0.78))
+
+    # P0 #3 attribution ratio
+    attribution_ratio = round(attribution_sentences / max(total_sentences, 1), 3)
+    high_attribution = (total_sentences >= 8 and attribution_ratio > 0.30)
+
+    # P1 #5 component density (max 2 kinds)
+    component_overload = len(components) >= 3
+
+    # P1 #6 colloquial kit rotation
+    kit_total = sum(colloquial_kit_counts.values())
+    kit_unique = len(colloquial_kit_counts)
+    kit_diversity = round(kit_unique / max(kit_total, 1), 2)
+    colloquial_rotation = (kit_unique >= 4 and kit_diversity >= 0.80)
+
+    # P1 #7 structure sequence fingerprint
+    seq_slots = []
+    if doc["has_lead"]:
+        seq_slots.append("L")
+    for h in headings:
+        slot = _classify_heading_slot(h)
+        if slot != "X" and (not seq_slots or seq_slots[-1] != slot):
+            seq_slots.append(slot)
+    if doc["has_summary_ending"]:
+        seq_slots.append("E")
+
+    matched_archetype = ""
+    if len(headings) >= 4:
+        for arch_name, templates in CANONICAL_SEQUENCES.items():
+            if seq_slots in templates:
+                matched_archetype = arch_name
+                break
 
     # Compute AI-taste score (0 = natural human, 100 = heavy AI)
     score = 0
@@ -204,27 +533,112 @@ def analyze(lines, profile=None):
     score += len(med_hits) * 5
     if sequence_markers >= 3:
         score += 12
+    score += min(12, len(parallel_lists) * 6)
+    if template_symmetry:
+        score += 6
     score += min(15, len(long_sentences) * 3)
 
-    evidence_per_k = round(evidence_count / max(total_cn_chars / 1000.0, 0.3), 1)
-    bold_per_k = round(bold_segments / max(total_cn_chars / 1000.0, 0.3), 1)
-    if total_cn_chars >= 400 and evidence_per_k < min_ev_per_k:
+    # P0 penalties
+    placeholder_gate_failed = len(placeholders) > 1
+    if placeholder_gate_failed:
+        score += (len(placeholders) - 1) * 10
+
+    k_factor = max(total_cn_chars / 1000.0, 0.3)
+    evidence_count = first_hand_count + second_hand_count
+    evidence_per_k = round(evidence_count / k_factor, 1)
+    bold_per_k = round(bold_segments / k_factor, 1)
+
+    first_hand_gate_failed = (mode == "hands-on" and total_cn_chars >= 400 and first_hand_count < 3)
+    if first_hand_gate_failed:
+        score += 12
+    elif total_cn_chars >= 400 and evidence_per_k < min_ev_per_k:
         score += 10
+
+    if high_attribution:
+        score += 12
+        if attribution_ratio > 0.45:
+            score += 6
+
+    # P1 penalties
+    if uniform_sentences:
+        score += 8
+    if uniform_paragraphs:
+        score += 6
+    if imbalanced_single_para:
+        score += 4
+    if component_overload:
+        score += 8 + (len(components) - 3) * 4
+    if colloquial_rotation:
+        score += 10
+    if matched_archetype:
+        score += 8
     if total_cn_chars >= 400 and bold_per_k > max_bold_per_k:
         score += 6
 
     score = min(100, score)
-    passed = (score <= 20) and (len(high_hits) == 0)
+    passed = (
+        (score <= 20)
+        and (len(high_hits) == 0)
+        and (not placeholder_gate_failed)
+        and (not first_hand_gate_failed)
+    )
 
     return {
         "passed": passed,
+        "mode": mode,
         "ai_taste_score": score,
         "total_cn_chars": total_cn_chars,
+        "evidence": {
+            "first_hand": first_hand_count,
+            "second_hand": second_hand_count,
+            "format_only": format_only_count,
+            "verifiable_per_1000_chars": evidence_per_k,
+            "first_hand_gate_failed": first_hand_gate_failed,
+        },
         "evidence_count": evidence_count,
         "evidence_per_1000_chars": evidence_per_k,
+        "attribution": {
+            "total_sentences": total_sentences,
+            "attribution_sentences": attribution_sentences,
+            "ratio": attribution_ratio,
+            "high_attribution": high_attribution,
+        },
+        "distribution": {
+            "sentence_mean": sent_mean,
+            "sentence_std": sent_std,
+            "sentence_cv": sent_cv,
+            "uniform_sentences": uniform_sentences,
+            "para_mean": para_mean,
+            "para_std": para_std,
+            "para_cv": para_cv,
+            "uniform_paragraphs": uniform_paragraphs,
+            "single_sentence_para_ratio": single_para_ratio,
+            "imbalanced_single_para": imbalanced_single_para,
+        },
+        "components": {
+            "kinds": components,
+            "count": len(components),
+            "overload": component_overload,
+        },
+        "colloquial_kit": {
+            "hits": colloquial_kit_counts,
+            "total": kit_total,
+            "unique": kit_unique,
+            "diversity": kit_diversity,
+            "rotation_warning": colloquial_rotation,
+        },
+        "structure": {
+            "sequence": seq_slots,
+            "matched_archetype": matched_archetype,
+            "section_count": section_count,
+            "structured_sections": structured_sections,
+            "template_symmetry": template_symmetry,
+        },
         "bold_segments": bold_segments,
         "bold_per_1000_chars": bold_per_k,
         "sequence_markers": sequence_markers,
+        "parallel_lists": parallel_lists,
+        "placeholder_gate_failed": placeholder_gate_failed,
         "thresholds": {
             "max_sentence_cn_chars": max_sent_len,
             "min_evidence_per_1000_chars": min_ev_per_k,
@@ -239,11 +653,39 @@ def analyze(lines, profile=None):
 
 def print_report(result, path):
     status = "PASS ✅" if result["passed"] else "NEEDS POLISH ⚠️"
-    print("=== 去 AI 化体检报告：{} ===".format(os.path.basename(path)))
-    print("判定：{}  |  AI 味评分：{}/100（≤20 且高危词为 0 放行）".format(status, result["ai_taste_score"]))
-    print("中文字数：{}  |  硬细节数：{}（{}/千字，建议 ≥6）  |  加粗锚点：{} 处".format(
-        result["total_cn_chars"], result["evidence_count"], result["evidence_per_1000_chars"], result["bold_segments"]
+    ev = result["evidence"]
+    attr = result["attribution"]
+    dist = result["distribution"]
+    comp = result["components"]
+    kit = result["colloquial_kit"]
+    st = result["structure"]
+
+    print("=== 去 AI 化体检报告（v1.4.0）：{} [mode={}] ===".format(os.path.basename(path), result["mode"]))
+    print("判定：{}  |  AI 味评分：{}/100（≤20、高危词=0、占位≤1、hands-on 一手细节≥3 放行）".format(
+        status, result["ai_taste_score"]
     ))
+    print("中文字数：{}  |  硬细节（一手 {} / 二手 {} / 格式 {}）  |  加粗锚点：{} 处".format(
+        result["total_cn_chars"], ev["first_hand"], ev["second_hand"], ev["format_only"], result["bold_segments"]
+    ))
+    print("转述占比：{:.1f}%（{}/{}句）  |  句长均值/标准差：{}/{} (CV={})  |  段落CV：{}  |  组件种类：{}/2".format(
+        attr["ratio"] * 100, attr["attribution_sentences"], attr["total_sentences"],
+        dist["sentence_mean"], dist["sentence_std"], dist["sentence_cv"], dist["para_cv"], comp["count"]
+    ))
+
+    if ev["first_hand_gate_failed"]:
+        print("\n[P0 硬拦截：一手实测细节不足（{}/3）] 实战/评测文至少需 3 处一手细节（本人耗时、报错原文、实测前后对比）；无一手素材请停下补料，或改用 --mode digest 并在标题/导读明示「资料整理」。".format(
+            ev["first_hand"]
+        ))
+
+    if result["placeholder_gate_failed"]:
+        print("\n[P0 硬拦截：待补占位超限（{} 处，上限 1 处）] 请先补齐真实素材，或降级为资料整理型并删掉多余占位。".format(
+            len(result["placeholders"])
+        ))
+
+    if attr["high_attribution"]:
+        print("\n[P0 转述比例过高（{:.1f}% > 30%）] 超过三成句子在转述第三方/官方说法，建议补一手验证或明示为资料整理型。".format(
+            attr["ratio"] * 100
+        ))
 
     if result["high_risk_hits"]:
         print("\n[高危 AI 词命中（必须清除）]")
@@ -255,9 +697,47 @@ def print_report(result, path):
         for m in result["medium_risk_hits"]:
             print("  - {} [{}]「{}」: {}".format(m["loc"], m["type"], m["match"], m["snippet"]))
 
+    if dist["uniform_sentences"]:
+        print("\n[P1 句长分布过齐预警] 句长标准差 {} / CV={}，长短变化不足（AI 特征不是长而是齐），请刻意穿插 6–12 字短句与 25–35 字叙述句。".format(
+            dist["sentence_std"], dist["sentence_cv"]
+        ))
+    if dist["uniform_paragraphs"]:
+        print("\n[P1 段落分布过齐预警] 段落字数 CV={} 偏低，各段篇幅太均匀，建议合并或拆分制造起伏。".format(dist["para_cv"]))
+    if dist["imbalanced_single_para"]:
+        print("\n[P1 单句成段比例失衡] 单句独立成段占比 {:.0f}%，建议保留适度呼吸感（10%–55%）。".format(
+            dist["single_sentence_para_ratio"] * 100
+        ))
+
+    if comp["overload"]:
+        print("\n[P1 模板组件过载（{} 种 > 上限 2 种）] 命中：{}。请删减至 ≤ 2 种，避免流水线指纹。".format(
+            comp["count"], "、".join(comp["kinds"])
+        ))
+
+    if kit["rotation_warning"]:
+        print("\n[P1 口语套件轮换预警] 命中 {} 个不同口语套件词（共 {} 次，多样性 {}）：{}。真人口头禅通常是重复的，AI 才会每个转折换一个新词。".format(
+            kit["unique"], kit["total"], kit["diversity"], "、".join(kit["hits"].keys())
+        ))
+
+    if st["matched_archetype"]:
+        print("\n[P1 结构序列完全套模预警] 序列 `{}` 与「{}」默认模板完全重合，请至少调换、合并或砍掉一节。".format(
+            "→".join(st["sequence"]), st["matched_archetype"]
+        ))
+
     if result["sequence_markers"] >= 3:
         print("\n[结构警告] 检测到 {} 处「首先/其次/再次/最后」机械排比，建议改为步骤或 ①②③ 编号。".format(
             result["sequence_markers"]
+        ))
+
+    if result.get("parallel_lists"):
+        print("\n[隐性排比警告] 检测到连续列表项同字开头（PPT 排比感）：")
+        for pl in result["parallel_lists"]:
+            print("  - {} 连续 {} 条以「{}」开头，建议打散句式或改写成自然段。".format(
+                pl["loc"], pl["count"], pl["prefix"]
+            ))
+
+    if st["template_symmetry"]:
+        print("\n[结构模板化预警] {}/{} 个章节均采用「清单/编号要点」结构，建议至少保留 1–2 个章节用纯自然段叙述。".format(
+            st["structured_sections"], st["section_count"]
         ))
 
     th = result.get("thresholds", {})
@@ -270,23 +750,28 @@ def print_report(result, path):
         for ls in result["long_sentences"][:8]:
             print("  - {} ({}字): {}".format(ls["loc"], ls["cn_len"], ls["snippet"]))
 
-    if result["total_cn_chars"] >= 400 and result["evidence_per_1000_chars"] < min_e:
-        print("\n[细节密度偏低（<{}/千字）] 建议补充具体版本号、命令、文件路径或实测数值（无真实数据时明确留占位提示用户补充）。".format(min_e))
+    if result["mode"] == "digest" and result["total_cn_chars"] >= 400 and result["evidence_per_1000_chars"] < min_e:
+        print("\n[细节密度偏低（<{}/千字）] 建议补充可核实的数据来源、版本号或出处链接。".format(min_e))
 
     if result["total_cn_chars"] >= 400 and result.get("bold_per_1000_chars", 0) > max_b:
-        print("\n[加粗过密预警] 加粗锚点达 {}/千字（建议 ≤{}/千字），请削减次要加粗以保持扫读节奏。".format(
+        print("\n[加粗过密预警] 加粗锚点达 {}/千字（建议 ≤{}/千字），请削减次要加粗。".format(
             result["bold_per_1000_chars"], max_b
         ))
 
     if result.get("placeholders"):
-        print("\n[待补标记汇总（共 {} 处，交付时须向用户说明；不扣 AI 味分）]".format(len(result["placeholders"])))
+        print("\n[待补标记汇总（共 {} 处，上限 1 处）]".format(len(result["placeholders"])))
         for ph in result["placeholders"]:
             print("  - {}: {}".format(ph["loc"], ph["placeholder"]))
 
+    if result["passed"]:
+        print("\n[提示] 静态体检已过；定稿前仍须完成「对抗审稿」（哪段像转述 / 哪句是套话 / 删掉哪节不影响阅读）。")
+
 
 def main():
-    ap = argparse.ArgumentParser(description="Check Chinese WeChat article draft for AI-sounding cliches.")
+    ap = argparse.ArgumentParser(description="Evidence & distribution-aware AI-taste linter for Chinese WeChat drafts.")
     ap.add_argument("--input", required=True, help="Path to draft .md or spec .json")
+    ap.add_argument("--mode", choices=["hands-on", "digest"], default="hands-on",
+                    help="hands-on (default, requires >=3 first-hand details) or digest (disclosed research summary)")
     ap.add_argument("--profile", default="", help="Optional calibrated style-profile.json from calibrate_style_profile.py")
     ap.add_argument("--json", action="store_true", help="Output JSON report")
     ap.add_argument("--no-fail", action="store_true", help="Always exit 0 even when draft needs polish")
@@ -297,8 +782,8 @@ def main():
         with open(args.profile, "r", encoding="utf-8") as pf:
             profile = json.load(pf)
 
-    lines = load_text_lines(args.input)
-    result = analyze(lines, profile=profile)
+    doc = load_document(args.input)
+    result = analyze(doc, profile=profile, mode=args.mode)
 
     if args.json:
         print(json.dumps(result, ensure_ascii=False, indent=2))
