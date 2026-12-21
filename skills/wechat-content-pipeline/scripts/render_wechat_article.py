@@ -786,6 +786,7 @@ def main():
     ap.add_argument("--link-footnotes", action="store_true", help="Append numbered plain-URL footnotes for external Markdown links (WeChat strips external <a> clicks)")
     ap.add_argument("--footer-qr", default="", help="Path to footer QR image (defaults to skill assets/footer-qr.png)")
     ap.add_argument("--no-footer-qr", action="store_true", help="Explicitly disable the footer QR banner")
+    ap.add_argument("--allow-placeholders", action="store_true", help="Allow rendering drafts that still contain [待补...]/（待补...） placeholders (preview only)")
     args = ap.parse_args()
 
     if args.spec:
@@ -810,6 +811,7 @@ def main():
     missing_imgs = []
 
     qr_path = ""
+    used_default_qr = False
     if not args.no_footer_qr:
         qr_path = args.footer_qr
         if not qr_path:
@@ -817,6 +819,7 @@ def main():
             default_qr = os.path.join(script_dir, "..", "assets", "footer-qr.png")
             if os.path.isfile(default_qr):
                 qr_path = default_qr
+                used_default_qr = True
 
     doc = build_document(
         spec=spec,
@@ -832,6 +835,19 @@ def main():
         missing_imgs=missing_imgs,
     )
     verify_rendered_html(doc, missing_imgs)
+
+    stripped_for_ph = re.sub(r"<pre\b[^>]*>.*?</pre>", "", doc, flags=re.DOTALL)
+    stripped_for_ph = re.sub(r"<code\b[^>]*>.*?</code>", "", stripped_for_ph, flags=re.DOTALL)
+    placeholder_hits = re.findall(r"(?:\[待补[^\]]*\]|（待补[^）]*）|\(待补[^)]*\))", stripped_for_ph)
+    if placeholder_hits:
+        msg = "Found {} unresolved placeholder(s) in draft: {}".format(len(placeholder_hits), placeholder_hits[0])
+        if not args.allow_placeholders:
+            sys.stderr.write("[ERR] {} — resolve or delete all placeholders before rendering final HTML (or pass --allow-placeholders for preview).\n".format(msg))
+            sys.exit(2)
+        sys.stderr.write("[WARN] {} (allowed via --allow-placeholders)\n".format(msg))
+
+    if used_default_qr:
+        sys.stderr.write("[NOTE] Using default skill footer QR (assets/footer-qr.png). Pass --footer-qr <your-qr.png> or --no-footer-qr before publishing to your own account.\n")
 
     out_path = os.path.abspath(args.output)
     os.makedirs(os.path.dirname(out_path), exist_ok=True)

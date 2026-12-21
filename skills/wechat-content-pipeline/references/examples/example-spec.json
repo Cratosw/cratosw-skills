@@ -34,18 +34,8 @@
           "text": "python scripts/fetch_trendradar_topics.py \\\n  --live --rss \\\n  --keywords \"AI,DeepSeek,开源,Windows,效率\" \\\n  --top 15 --output topics.json"
         },
         {
-          "t": "h3",
-          "text": "📋 选题筛选的 4 个硬标准"
-        },
-        {
-          "t": "table",
-          "headers": ["维度", "权重", "判断标准"],
-          "rows": [
-            ["跨平台共振", "35%", "知乎 / B 站 / HN 同时出现，说明讨论度真实"],
-            ["榜单排名", "25%", "进入单榜 Top 10 优先考虑"],
-            ["持续在榜", "20%", "`crawl_count >= 2`，过滤昙花一现的标题党"],
-            ["可落地性", "20%", "读完能带走提示词、命令、参数表或避坑清单"]
-          ]
+          "t": "p",
+          "text": "这组筛选标准就看四件事：跨平台共振（知乎/B站/HN 同时出现）、进入单榜 Top 10、持续在榜（`crawl_count >= 2` 过滤标题党），以及读者读完能不能带走具体命令或清单。"
         }
       ]
     },

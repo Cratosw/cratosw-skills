@@ -2,7 +2,7 @@
 
 [![Agent Skills](https://img.shields.io/badge/Agent%20Skills-agentskills.io-black)](https://agentskills.io) ![License](https://img.shields.io/badge/license-Apache--2.0-blue) ![Python](https://img.shields.io/badge/python-3.8%2B%20stdlib%20only-green)
 
-遵循 [Agent Skills](https://agentskills.io/) 开放标准的微信公众号内容生产 Skill（`wechat-content-pipeline` v1.4.1）：**TrendRadar + HKR 选题（或直接由 PDF/链接/笔记素材切入） → 首次默认个人语料校准 + 素材门禁成稿 → 对抗审稿 + 证据与分布去 AI 体检（一手细节分级、转述比例、句段方差、组件上限、口语轮换、结构序列） → 677px 微信内联 HTML 排版 → 按需推送公众号草稿箱（仅在明确指令下执行）**。纯 Python 标准库，无需 `pip install`。
+遵循 [Agent Skills](https://agentskills.io/) 开放标准的微信公众号内容生产 Skill（`wechat-content-pipeline` v1.4.2）：**TrendRadar + HKR 选题（或直接由 PDF/链接/笔记素材切入） → 首次默认个人语料校准 + 素材门禁成稿 → 对抗审稿 + 证据与分布去 AI 体检（一手细节分级、转述比例、句段方差、组件上限、口语轮换、结构序列） → 677px 微信内联 HTML 排版 → 按需推送公众号草稿箱（仅在明确指令下执行）**。纯 Python 标准库，无需 `pip install`。
 
 ## 安装
 
