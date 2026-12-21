@@ -17,7 +17,7 @@ compatibility: >-
   corpus calibration, anti-AI linting and HTML rendering work fully offline.
 metadata:
   author: Cratosw
-  version: "1.4.2"
+  version: "1.4.3"
   homepage: "https://github.com/Cratosw/cratosw-skills"
 ---
 
@@ -32,7 +32,9 @@ metadata:
 - 本文所有路径（`scripts/`、`references/`、`assets/`）均**相对于本 Skill 根目录**（即 `SKILL.md` 所在目录）。执行脚本时请拼接为绝对路径，或先 `cd` 到该目录；输出文件写到用户当前工作区，不要写进 Skill 目录。
 - 仅需 Python 3.8+ 标准库。macOS/Linux 若没有 `python` 命令，改用 `python3`；Windows 可用 `py -3`。
 - 所有脚本支持 `--help`；失败时输出到 stderr 并返回非 0 退出码。
-- **快捷入口**：用户若已自带明确选题或原始素材（PDF、brief、新闻链接、语音转文字、零散笔记或待改写的初稿），跳过热点抓取，直接用 HKR 质检评估角度后进入阶段二。
+- **快捷入口**：
+  - 用户若已自带明确选题或原始素材（PDF、brief、新闻链接、语音转文字、零散笔记或待改写的初稿），跳过热点抓取，直接用 HKR 质检评估角度后进入阶段二。
+  - 用户若只要求对已有文本「去 AI 味 / 润色改写」，直接按 [references/de-ai-rewrite-pipeline.md](references/de-ai-rewrite-pipeline.md) 执行四步流水线（清除模板词 → 句式脱模 → 感知升温 → 数据软化），**直接输出润色正文**，不加客套开场白，并按需跑 `check_ai_taste.py` 复检。
 
 ## 阶段一：选题抓取与 HKR 筛选
 
@@ -110,7 +112,7 @@ python scripts/check_ai_taste.py --input draft.md --profile style-profile.json
 python scripts/check_ai_taste.py --input draft.md --mode digest --profile style-profile.json
 ```
 
-放行门槛：AI 味评分 ≤ 20、高危词 = 0、待补占位 ≤ 1、`hands-on` 模式一手细节 ≥ 3 处（须与素材清单逐条对应）。退出码 `2` 表示未通过，**重写复检通过后才能排版**。
+放行门槛：AI 味评分 ≤ 20、高危词 = 0、待补占位 ≤ 1、`hands-on` 模式一手细节 ≥ 3 处（须与素材清单逐条对应）。退出码 `2` 或对抗审稿未过时，严格按 [references/de-ai-rewrite-pipeline.md](references/de-ai-rewrite-pipeline.md) 执行**四步去 AI 润色（清除模板词 → 句式脱模 → 感知升温 → 数据软化）**，**复检通过后才能排版**。
 
 ## 阶段四：公众号排版
 

@@ -245,6 +245,7 @@ def verify_install(skill_dir):
         os.path.join("references", "writing-style-dna.md"),
         os.path.join("references", "style-examples.md"),
         os.path.join("references", "anti-ai-checklist.md"),
+        os.path.join("references", "de-ai-rewrite-pipeline.md"),
         os.path.join("references", "wechat-style-tokens.md"),
         os.path.join("references", "wechat-publish-and-calibration.md"),
         os.path.join("references", "examples", "example-spec.json"),

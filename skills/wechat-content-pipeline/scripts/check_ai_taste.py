@@ -25,7 +25,7 @@ import os
 import re
 import sys
 
-VERSION = "1.4.2"
+VERSION = "1.4.3"
 
 # Force UTF-8 console output so emoji/Chinese never crash on GBK (Windows) or ASCII (LANG=C) terminals
 for _stream in (sys.stdout, sys.stderr):
@@ -59,6 +59,8 @@ MEDIUM_RISK_PATTERNS = [
     ("元话术表演", r"(?:先站到[^。！？\n]{1,12}一边|说句公道话|这里顺手提一句[^。！？\n]{0,12}[，,]?其实就)"),
     ("强行类比腔", r"(?:这一招|这(?:个机制|套方案|种做法))很像[^。！？\n]{2,18}"),
     ("书面/翻译腔", r"(?:症结(?:都在|在于)|正面解了|确凿[^。！？\n]{0,2}证据|提供(?:了)?有力(?:的)?支撑|形成(?:了)?良好(?:的)?)"),
+    ("对称排比套话", r"(?:一方面[^。！？\n]{2,25}另一方面|既要[^。！？\n]{2,20}又要|这不仅是[^。！？\n]{2,20}更是|是[^。！？\n]{2,15}的基石[，,]?是[^。！？\n]{2,15}的保障)"),
+    ("空洞夸饰词", r"(?:深度解析|显著提升|日益增长|至关重要|不可或缺|让我们携手共进)"),
 ]
 
 # General AI colloquial-kit transition words (user's own habitual transitions from --profile are exempted)
@@ -424,7 +426,7 @@ def analyze(doc, profile=None, mode="hands-on"):
     para_lengths = []
     single_sentence_paras = 0
 
-    seq_re = re.compile(r"(?:^|[。！？!?；;\n]|^[-*+\d.、]+\s*)(?:首先|其次|再次|最后)[，,：:]")
+    seq_re = re.compile(r"(?:^|[。！？!?；;\n]|^[-*+\d.、]+\s*)(?:首先|其次|再次|再者|此外|最后)[，,：:]")
     list_item_re = re.compile(r"^(?:[-*+]|\d+\.)\s+(?:[✅⚠️💡🎯🔑⚡]\s*)?(?:\*\*)?([「“\"']?[\u4e00-\u9fff])")
     bold_num_re = re.compile(r"^\*\*第[一二三四五][，,、：:]")
 
